@@ -14,7 +14,7 @@ def repo(tmp_path):  # a fresh, empty Git project for each test
     return tmp_path
 
 def rules_found(repo, **kwargs):
-    return [rule for _, _, rule in scan(repo, **kwargs)]
+    return [f.rule for f in scan(repo, **kwargs)]
 
 @pytest.mark.parametrize("text, rule", [
     (FAKE_KEY, "AWS access key"),
@@ -40,7 +40,34 @@ def test_ignore_comment(repo):
 
 def test_eval(repo):
     (repo / "a.py").write_text('eval("2+2")\neval(user_input)\n')
-    assert scan(repo) == [("a.py", 2, "Use of eval/exec")]
+    assert [(f.line, f.rule) for f in scan(repo)] == [(2, "Use of eval/exec")]
+
+@pytest.mark.parametrize("code, rule", [
+    ("import pickle\npickle.loads(data)", "Unsafe deserialization"),
+    ("import random\ntoken = random.randint(1, 9)", "Insecure random for a secret"),
+    ("import hashlib\nhashlib.md5(b'x')", "Weak cryptography"),
+    ("import jwt\njwt.encode(data, 'abc')", "Hardcoded JWT secret"),
+    ("CORS(app)", "Unsafe CORS"),
+    ("import requests\nrequests.get(url)", "Request without timeout"),
+    ("open(request.args['f'])", "Possible path traversal"),
+    ("f.save('up/' + f.filename)", "Unsafe file upload"),
+])
+def test_code_checks(repo, code, rule):
+    (repo / "a.py").write_text(code)
+    assert rule in rules_found(repo)
+
+@pytest.mark.parametrize("code, rule", [
+    ("redirect(request.args['next'])", "Possible open redirect"),
+    ("def f():\n    try:\n        x()\n    except Exception as e:\n        return str(e)",
+     "Exception details returned"),
+    ("print(password)", "Sensitive data logged"),
+    ("int(request.args['n'])", "Unvalidated number conversion"),
+    ("name = request.json['name']", "Request field used without validation"),
+    ("User(**request.json)", "Request data passed directly (mass assignment)"),
+])
+def test_web_checks(repo, code, rule):
+    (repo / "a.py").write_text(code)
+    assert rule in rules_found(repo)
 
 def test_env_file(repo):
     (repo / ".env").write_text("X=1")
@@ -61,4 +88,4 @@ def test_history(repo):
         git(repo, "add", "a.js")
         git(repo, *who, "commit", "-m", "x")
     assert rules_found(repo) == []
-    assert "AWS access key" in [rule for _, _, rule in scan_history(repo)]
+    assert "AWS access key" in [f.rule for f in scan_history(repo)]

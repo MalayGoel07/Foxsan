@@ -1,0 +1,60 @@
+@import "tailwindcss" source(none);
+@source "./index.html";
+@source "./app.js";
+
+@theme {
+  --color-night: #1f1f1f;
+  --color-den: #181818;
+  --color-edge: #333333;
+  --color-mute: #9d9d9d;
+  --color-fox: #ff8a3d;
+  --color-ice: #6fe3d2;
+  --color-alarm: #ff5c7a;
+  --color-fur: #d4d4d4;
+}
+
+@utility scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-edge) var(--color-den);
+
+  &::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: var(--color-den);
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: var(--color-edge);
+    border: 2px solid var(--color-den);
+    border-radius: 9999px;
+  }
+
+  &::-webkit-scrollbar-thumb:hover {
+    background: var(--color-mute);
+  }
+}
+
+/* scan progress and SVG map: clearer as plain CSS */
+.bar.scanning { background: linear-gradient(90deg, var(--color-edge) 30%, var(--color-fox), var(--color-edge) 70%) 0 0 / 200%; animation: sweep 1s linear infinite; }
+@keyframes sweep { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .bar.scanning { animation: none; } }
+.edge { fill: none; stroke: var(--color-edge); stroke-width: 1.5; }
+.edge.hot { stroke: var(--color-fox); stroke-width: 2.5; }
+.node { cursor: pointer; }
+.node rect { fill: var(--color-night); stroke: var(--color-edge); }
+.node text { fill: var(--color-fur); font-size: 13px; }
+.node.bad rect { stroke: var(--color-alarm); stroke-width: 2; fill: #3a2023; }
+.node:hover rect, .node:focus rect { stroke: var(--color-fox); }
+.node.dim { opacity: .25; }
+
+.tab { cursor: pointer; padding: 6px 16px; color: var(--color-mute); border-top: 2px solid transparent; }
+.tab.on { color: var(--color-fur); background: var(--color-night); border-top-color: var(--color-fox); }
+.row { display: flex; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--color-edge); }
+.row:hover { background: #2a2d2e; }
+.file { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding-block: 2px; padding-right: 12px; cursor: pointer; text-align: left; }
+.file:hover { background: #2a2d2e; }
+.file.on { background: #37373d; }
+.file.bad { color: var(--color-alarm); }

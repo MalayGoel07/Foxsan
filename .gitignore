@@ -28,6 +28,13 @@ dist/
 .env
 .env.*
 !.env.example
+.foxsan_key
+
+# Dependencies
+node_modules/
+
+# Generated reports
+graph.md
 
 # OS metadata
 .DS_Store

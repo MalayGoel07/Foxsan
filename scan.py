@@ -1,16 +1,20 @@
+import hmac
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
 import json
-import ast
 from graph import write_graph
+from checks import check_python
 
 RULES = {
     "AWS access key": re.compile(r"AKIA[0-9A-Z]{16}"),
     "GitHub token": re.compile(r"ghp_[A-Za-z0-9]{36}"),
     "Private key": re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
-    "Hardcoded secret": re.compile(r"""(api_?key|secret|password|token)\w*\s*[:=]\s*["'][^"']{8,}["']""",re.I),
+    "Hardcoded secret": re.compile(
+        r"""(api_?key|secret|password|token)\w*\s*[:=]\s*["'](?P<secret>[^"']{8,})["']""", re.I),
     "Google API key": re.compile(r"AIza[0-9A-Za-z_-]{35}"),
     "Google OAuth client secret": re.compile(r"GOCSPX-[A-Za-z0-9_-]{20,}"),
     "Stripe live key": re.compile(r"(sk|rk)_live_[0-9A-Za-z]{24,}"),
@@ -24,6 +28,23 @@ RULES = {
     "Database URL with password": re.compile(
     r"""(postgres(ql)?|mysql|mongodb(\+srv)?|rediss?)://[^\s:/"']*:[^\s/"']+@"""),
 }
+
+class Finding(NamedTuple):
+    file: str
+    line: int
+    rule: str
+    col: int = 0
+    end: int = 0
+    fingerprint: str = ""
+    commit: str = ""
+
+def load_key():
+    path = Path.home() / ".foxsan_key"
+    if not path.exists():
+        path.write_bytes(os.urandom(32))
+    return path.read_bytes()
+
+KEY = load_key()
 
 def list_files(root):
     out = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],cwd=root, capture_output=True, check=True,).stdout.decode("utf-8", errors="replace")
@@ -48,8 +69,18 @@ def match_rules(line):
     if "foxsan: ignore" in line:
         return []
     fake = any(w in line.lower() for w in ("changeme", "your_", "placeholder", "dummy"))
-    return [rule for rule, pattern in RULES.items()
-            if pattern.search(line) and not (rule == "Hardcoded secret" and fake)]
+    found = []
+    for rule, pattern in RULES.items():
+        if rule == "Hardcoded secret" and fake:
+            continue
+        group = "secret" if "secret" in pattern.groupindex else 0
+        for m in pattern.finditer(line):
+            start, end = m.span(group)
+            # a key header is the same for every key, so don't fingerprint it
+            fp = "" if rule == "Private key" else hmac.new(
+                KEY, m.group(group).encode(), "sha256").hexdigest()[:16]
+            found.append((rule, start + 1, end, fp))
+    return found
 
 def scan_history(root):
     log = subprocess.run(
@@ -71,30 +102,9 @@ def scan_history(root):
         elif header and line.startswith("+++ b/"):
             file = line[6:].rstrip("\t\r")
         elif not header and line.startswith("+"):
-            for rule in match_rules(line[1:]):
-                found.add((f"{commit} {file}", 0, rule))
+            for rule, _, _, fp in match_rules(line[1:]):
+                found.add(Finding(file, 0, rule, fingerprint=fp, commit=commit))
     return sorted(found)
-
-def check_python(text):
-    try:tree = ast.parse(text)
-    except (SyntaxError, ValueError):return []
-    issues = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):continue
-        func = node.func
-        name = getattr(func, "id", getattr(func, "attr", ""))
-        if isinstance(func, ast.Name) and name in {"eval", "exec"}:
-            if not (node.args and isinstance(node.args[0], ast.Constant)):
-                issues.append((node.lineno, "Use of eval/exec"))
-        if name in {"execute", "executemany"} and node.args:
-            query = node.args[0]
-            formatted = isinstance(query, ast.Call) and getattr(query.func, "attr", "") == "format"
-            if formatted or isinstance(query, (ast.JoinedStr, ast.BinOp)):
-                issues.append((node.lineno, "SQL built from strings"))
-        for kw in node.keywords: 
-            if kw.arg in {"shell", "debug"} and isinstance(kw.value, ast.Constant) and kw.value.value is True:
-                issues.append((node.lineno, f"{kw.arg}=True"))
-    return issues
 
 def scan(root, staged=False):
     root = Path(root)
@@ -103,13 +113,13 @@ def scan(root, staged=False):
     if any("node_modules" in Path(f).parts for f in files):print("WARNING: node_modules is not ignored", file=sys.stderr)
     ignore = root / ".gitignore"
     if not ignore.is_file() or not ignore.read_text(errors="ignore").strip():
-        findings.append((".gitignore", 0, "Missing or empty"))
+        findings.append(Finding(".gitignore", 0, "Missing or empty"))
 
     for name in files:
         p = Path(name)
         is_env = p.name == ".env" or (p.name.startswith(".env.") and p.suffix != ".example")
         if (staged or (root / p).is_file()) and (is_env or p.suffix in {".pem", ".key"}):
-            findings.append((name, 0, "Sensitive file not ignored"))
+            findings.append(Finding(name, 0, "Sensitive file not ignored"))
 
     for name in files:
         if "node_modules" in Path(name).parts:
@@ -119,10 +129,31 @@ def scan(root, staged=False):
             continue
         lines = text.splitlines()
         if name.endswith(".py"):
-            findings += [(name, n, rule) for n, rule in check_python(text) if "foxsan: ignore" not in lines[n - 1]]
+            findings += [Finding(name, n, rule) for n, rule in check_python(text)
+                         if "foxsan: ignore" not in lines[n - 1]]
         for number, line in enumerate(lines, 1):
-            findings += [(name, number, rule) for rule in match_rules(line)]
+            findings += [Finding(name, number, *m) for m in match_rules(line)]
     return findings
+
+ADVICE = {
+    "AWS access key": "Deactivate it in IAM and create a new one",
+    "GitHub token": "Revoke it in GitHub developer settings",
+    "Google API key": "Rotate it in Google Cloud Console",
+    "Stripe live key": "Roll the key in the Stripe Dashboard",
+    "OpenAI project key": "Revoke it on the OpenAI API keys page",
+    "Database URL with password": "Change the database password",
+    "Private key": "Replace the key pair and remove the old public key",
+    "Hardcoded secret": "Rotate it and load it from an environment variable",
+}
+
+def report(f):
+    print(f.rule)
+    where = f"{f.file}:{f.line}:{f.col} (to column {f.end})" if f.col else f"{f.file}:{f.line}"
+    print(f"  File: {where}" + (f"  commit {f.commit}" if f.commit else ""))
+    if f.fingerprint:
+        print(f"  Fingerprint: {f.fingerprint[:4]}...{f.fingerprint[-4:]}")
+    if f.rule in ADVICE:
+        print(f"  Action: {ADVICE[f.rule]}")
 
 def install_hook(root):
     out = subprocess.run(["git", "rev-parse", "--git-path", "hooks"], cwd=root,capture_output=True, text=True, check=True).stdout.strip()
@@ -153,10 +184,10 @@ if __name__ == "__main__":
         sys.exit(2)
 
     if "--json" in sys.argv:
-        print(json.dumps([{"file": f, "line": n, "rule": r} for f, n, r in results], indent=2))
+        print(json.dumps([f._asdict() for f in results], indent=2))
     else:
-        for file, line, rule in results:
-            print(f"{file}:{line}  {rule}")
+        for f in results:
+            report(f)
     if "--graph" in sys.argv:
         write_graph(root, list_files(root), results)
     sys.exit(1 if results else 0)

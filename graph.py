@@ -48,7 +48,7 @@ def write_graph(root, files, findings, out="graph.md"):
             text = path.read_text(encoding="utf-8", errors="ignore")
             edges |= {(name, t) for t in targets(name, text) if t in known and t != name}
 
-    bad = {f for f, _, _ in findings}
+    bad = {f.file for f in findings}
     nodes = sorted({n for edge in edges for n in edge} | (bad & known))
     ids = {n: f"n{i}" for i, n in enumerate(nodes)}
     lines = ["```mermaid", "graph LR"]
