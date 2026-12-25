@@ -1,5 +1,13 @@
 const $ = id => document.getElementById(id);
 let findings = [];
+let root = "";
+
+function openLink(f) {
+  const full = root.replaceAll("\\", "/").replace(/\/$/, "") + "/" + f.file;
+  const spot = f.line ? ":" + f.line + ":" + (f.col || 1) : "";
+  const url = "vscode://file/" + encodeURI(full).replaceAll("#", "%23").replaceAll("?", "%3F") + spot;
+  return el("a", {href: url, class: "shrink-0 text-fox", style: "margin-left:auto;align-self:center"}, "Open in VS Code");
+}
 
 function el(tag, attrs = {}, text) {
   const svg = ["path", "g", "rect", "text", "title"].includes(tag);
@@ -37,9 +45,10 @@ function show(items) {
       el("span", {class: "mt-1.5 size-2 shrink-0 rounded-full " + (kind(f) === "Secrets" ? "bg-alarm" : "bg-fox")}));
     const body = el("div", {class: "min-w-0 wrap-anywhere"});
     body.append(el("b", {class: "block font-semibold"}, title),
-      el("span", {class: "block text-mute"}, f.file + (f.line ? ":" + f.line : "") + (f.commit ? " @ " + f.commit : "")),
+      el("span", {class: "block text-mute"}, f.file + (f.line ? ":" + f.line : "") + (f.commit ? ", first seen in " + f.commit : "") + (f.count > 1 ? " (" + f.count + " commits)" : "")),
       el("span", {class: "block text-ice"}, advice));
     li.append(body);
+    li.append(openLink(f));
     return li;
   });
   if (!rows.length) rows.push(el("li", {class: "p-4 text-mute"}, "No findings here."));
@@ -150,6 +159,7 @@ async function run() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
     findings = data.findings;
+    root = $("path").value.trim().replace(/^"|"$/g, "");
     stats();
     show(findings);
     draw(data.graph);

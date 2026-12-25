@@ -37,6 +37,7 @@ class Finding(NamedTuple):
     end: int = 0
     fingerprint: str = ""
     commit: str = ""
+    count: int = 1
 
 def load_key():
     path = Path.home() / ".foxsan_key"
@@ -84,13 +85,13 @@ def match_rules(line):
 
 def scan_history(root):
     log = subprocess.run(
-        ["git", "-c", "core.quotepath=false", "log", "--all", "-m", "-p",
+        ["git", "-c", "core.quotepath=false", "log", "--all", "--date-order", "--reverse", "-m", "-p",
          "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv",
          "--src-prefix=a/", "--dst-prefix=b/", "--format=commit:%h"],
         cwd=root, capture_output=True, check=True,
     ).stdout.decode("utf-8", errors="replace")
 
-    found = set()
+    found = {}  # (file, rule, fingerprint) -> commits, oldest first
     commit, file, header = "", "", False
     for line in log.split("\n"):
         if line.startswith("commit:"):
@@ -103,8 +104,9 @@ def scan_history(root):
             file = line[6:].rstrip("\t\r")
         elif not header and line.startswith("+"):
             for rule, _, _, fp in match_rules(line[1:]):
-                found.add(Finding(file, 0, rule, fingerprint=fp, commit=commit))
-    return sorted(found)
+                found.setdefault((file, rule, fp), {})[commit] = None
+    return [Finding(file, 0, rule, fingerprint=fp, commit=next(iter(commits)), count=len(commits))
+            for (file, rule, fp), commits in sorted(found.items())]
 
 def scan(root, staged=False):
     root = Path(root)
