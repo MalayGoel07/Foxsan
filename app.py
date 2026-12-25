@@ -9,13 +9,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from graph import targets
+from graph import collect
 from scan import ADVICE, list_files, scan, scan_history
 
 app = FastAPI()
 # blocks other websites from reaching this server through DNS tricks
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
-CODE = (".py", ".js", ".jsx", ".ts", ".tsx")
 STATIC = Path(__file__).parent / "static"
 
 
@@ -25,16 +24,8 @@ class ScanRequest(BaseModel):
 
 
 def build_graph(root, findings):
-    known = {f for f in list_files(root) if "node_modules" not in f.split("/")}
-    edges = set()
-    for name in known:
-        path = Path(root) / name
-        if name.endswith(CODE) and path.is_file() and path.stat().st_size <= 1_000_000:
-            text = path.read_text(encoding="utf-8", errors="ignore")
-            edges |= {(name, t) for t in targets(name, text) if t in known and t != name}
-    bad = {f.file for f in findings}
-    nodes = sorted({n for e in edges for n in e} | (bad & known))
-    return {"nodes": [{"id": n, "bad": n in bad} for n in nodes], "edges": sorted(edges)}
+    nodes, edges, bad = collect(root, list_files(root), findings)
+    return {"nodes": [{"id": n, "bad": n in bad} for n in nodes], "edges": edges}
 
 
 def fail(message):

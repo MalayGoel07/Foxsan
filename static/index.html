@@ -4,41 +4,52 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Foxsan</title>
+  <link rel="icon" type="image/svg+xml" href="/static/fox.svg">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body class="flex h-screen flex-col overflow-hidden bg-night font-sans text-[13px] text-fur">
-  <header class="flex items-center gap-2 border-b border-edge bg-den px-3 py-2">
-    <b class="mr-2 text-sm"><span class="mr-2 inline-block size-2.5 rotate-45 bg-fox"></span>Foxsan</b>
-    <input id="path" class="min-w-0 flex-1 rounded border border-edge bg-night px-3 py-1" placeholder="Paste a project folder path" aria-label="Project folder path">
-    <select id="mode" class="rounded border border-edge bg-night px-2 py-1" aria-label="What to scan">
+  <header class="flex items-center gap-3 bg-den px-4 py-3">
+    <b class="mr-3 text-base font-semibold"><img src="/static/fox.svg" alt="" class="mr-2 inline-block size-6 align-middle">Foxsan</b>
+    <input id="path" class="field min-w-0 flex-1" placeholder="Paste a project folder path" aria-label="Project folder path">
+    <select id="mode" class="field" aria-label="What to scan">
       <option value="full">Current files</option>
       <option value="staged">Staged files</option>
       <option value="history">Git history</option>
     </select>
-    <button id="go" class="cursor-pointer rounded bg-fox px-4 py-1 font-semibold text-night hover:brightness-110 disabled:opacity-50">Scan</button>
+    <button id="go" class="cursor-pointer rounded-md bg-fox px-5 py-1.5 font-semibold text-den hover:brightness-110 disabled:opacity-50">Scan project</button>
   </header>
-  <div id="bar" class="bar h-0.5"></div>
+  <div id="bar" class="bar h-0.5 bg-edge"></div>
   <div class="flex min-h-0 flex-1">
-    <aside class="scrollbar w-56 shrink-0 overflow-auto border-r border-edge bg-den py-2 md:w-64">
+    <aside class="w-52 shrink-0 overflow-auto border-r border-edge bg-den py-3 md:w-64">
       <h2 class="px-3 pb-2 font-semibold">Explorer</h2>
       <div id="tree"></div>
     </aside>
     <main class="flex min-w-0 flex-1 flex-col">
-      <nav class="flex border-b border-edge bg-den">
+      <nav class="flex border-b border-edge bg-den px-2">
         <button id="tab-list" class="tab on">Findings</button>
         <button id="tab-graph" class="tab">Import graph</button>
       </nav>
-      <section id="view-list" class="scrollbar min-h-0 flex-1 overflow-auto">
-        <ul id="list"></ul>
+      <section id="view-list" class="flex min-h-0 flex-1 flex-col">
+        <div id="stats" class="flex flex-wrap gap-2 border-b border-edge px-4 py-2.5"></div>
+        <ul id="list" class="min-h-0 flex-1 overflow-auto"></ul>
       </section>
-      <section id="view-graph" class="scrollbar min-h-0 flex-1 overflow-auto p-3" hidden>
-        <svg id="map"></svg>
+      <section id="view-graph" class="relative min-h-0 flex-1 overflow-hidden" hidden>
+        <svg id="map" class="size-full">
+          <defs></defs>
+          <g id="world"></g>
+        </svg>
+        <div class="absolute top-3 left-3 flex flex-wrap items-center gap-2">
+          <input id="find" type="search" class="field w-48" placeholder="Find a file" aria-label="Find a file in the graph">
+          <label class="btn flex items-center gap-2"><input id="flagged" type="checkbox">Only flagged</label>
+          <button id="fit" class="btn">Fit to screen</button>
+        </div>
+        <div id="info" class="absolute top-16 right-3 max-h-[70%] w-64 overflow-auto rounded-lg border border-edge bg-den p-3 shadow-xl wrap-anywhere" hidden></div>
+        <p class="pointer-events-none absolute bottom-3 left-3 text-mute">Scroll to zoom, drag to move. Click a file: <span class="text-fox">orange</span> is what it imports, <span class="text-ice">teal</span> is what imports it.</p>
       </section>
     </main>
   </div>
-  <footer class="flex gap-4 border-t border-edge bg-den px-3 py-1">
-    <div id="stats" class="flex gap-3"></div>
-    <div id="status" role="status" class="truncate text-mute">Paste a folder path and press Scan.</div>
+  <footer class="border-t border-edge bg-den px-4 py-1.5">
+    <div id="status" role="status" class="truncate text-mute">Paste a folder path and press Scan project.</div>
   </footer>
   <script src="/static/app.js"></script>
 </body>

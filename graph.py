@@ -39,20 +39,24 @@ def targets(name, text):
                 yield base + ext
                 yield base + "/index" + ext
 
-def write_graph(root, files, findings, out="graph.md"):
+def collect(root, files, findings):
     known = {f for f in files if "node_modules" not in f.split("/")}
     edges = set()
     for name in known:
         path = Path(root) / name
-        if name.endswith((".py",) + JS) and path.is_file():
+        if name.endswith((".py",) + JS) and path.is_file() and path.stat().st_size <= 1_000_000:
             text = path.read_text(encoding="utf-8", errors="ignore")
             edges |= {(name, t) for t in targets(name, text) if t in known and t != name}
 
     bad = {f.file for f in findings}
     nodes = sorted({n for edge in edges for n in edge} | (bad & known))
+    return nodes, sorted(edges), bad
+
+def write_graph(root, files, findings, out="graph.md"):
+    nodes, edges, bad = collect(root, files, findings)
     ids = {n: f"n{i}" for i, n in enumerate(nodes)}
     lines = ["```mermaid", "graph LR"]
     lines += [f'  {ids[n]}["{n}"]:::{"bad" if n in bad else "ok"}' for n in nodes]
-    lines += [f"  {ids[a]} --> {ids[b]}" for a, b in sorted(edges)]
+    lines += [f"  {ids[a]} --> {ids[b]}" for a, b in edges]
     lines += ["  classDef bad fill:#f88,color:#000", "  classDef ok fill:#8d8,color:#000", "```"]
     Path(out).write_text("\n".join(lines), encoding="utf-8")

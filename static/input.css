@@ -3,58 +3,43 @@
 @source "./app.js";
 
 @theme {
-  --color-night: #1f1f1f;
-  --color-den: #181818;
-  --color-edge: #333333;
-  --color-mute: #9d9d9d;
+  --color-night: #1b1d22;
+  --color-den: #15161a;
+  --color-raise: #23262d;
+  --color-edge: #31353f;
+  --color-mute: #949aa8;
   --color-fox: #ff8a3d;
   --color-ice: #6fe3d2;
   --color-alarm: #ff5c7a;
-  --color-fur: #d4d4d4;
+  --color-fur: #e2e4e9;
 }
 
-@utility scrollbar {
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-edge) var(--color-den);
-
-  &::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
-  }
-
-  &::-webkit-scrollbar-track {
-    background: var(--color-den);
-  }
-
-  &::-webkit-scrollbar-thumb {
-    background: var(--color-edge);
-    border: 2px solid var(--color-den);
-    border-radius: 9999px;
-  }
-
-  &::-webkit-scrollbar-thumb:hover {
-    background: var(--color-mute);
-  }
-}
-
-/* scan progress and SVG map: clearer as plain CSS */
-.bar.scanning { background: linear-gradient(90deg, var(--color-edge) 30%, var(--color-fox), var(--color-edge) 70%) 0 0 / 200%; animation: sweep 1s linear infinite; }
+* { scrollbar-width: thin; scrollbar-color: var(--color-edge) transparent; }
+:focus-visible { outline: 2px solid var(--color-fox); outline-offset: -2px; }
+.field { background: var(--color-night); border: 1px solid var(--color-edge); border-radius: 6px; padding: 6px 10px; }
+.btn { cursor: pointer; border: 1px solid var(--color-edge); border-radius: 6px; padding: 5px 10px; background: var(--color-raise); }
+.btn:hover { border-color: var(--color-mute); }
+.bar.scanning { background: linear-gradient(90deg, transparent 30%, var(--color-fox), transparent 70%) 0 0 / 200%; animation: sweep 1s linear infinite; }
 @keyframes sweep { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .bar.scanning { animation: none; } }
-.edge { fill: none; stroke: var(--color-edge); stroke-width: 1.5; }
-.edge.hot { stroke: var(--color-fox); stroke-width: 2.5; }
-.node { cursor: pointer; }
-.node rect { fill: var(--color-night); stroke: var(--color-edge); }
-.node text { fill: var(--color-fur); font-size: 13px; }
-.node.bad rect { stroke: var(--color-alarm); stroke-width: 2; fill: #3a2023; }
-.node:hover rect, .node:focus rect { stroke: var(--color-fox); }
-.node.dim { opacity: .25; }
-
-.tab { cursor: pointer; padding: 6px 16px; color: var(--color-mute); border-top: 2px solid transparent; }
-.tab.on { color: var(--color-fur); background: var(--color-night); border-top-color: var(--color-fox); }
-.row { display: flex; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--color-edge); }
-.row:hover { background: #2a2d2e; }
-.file { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding-block: 2px; padding-right: 12px; cursor: pointer; text-align: left; }
-.file:hover { background: #2a2d2e; }
-.file.on { background: #37373d; }
+.tab, .chip { cursor: pointer; color: var(--color-mute); }
+.tab { padding: 9px 16px; border-bottom: 2px solid transparent; }
+.tab.on { color: var(--color-fur); border-color: var(--color-fox); }
+.chip { padding: 3px 12px; border: 1px solid var(--color-edge); border-radius: 99px; }
+.chip.on { color: var(--color-fur); background: var(--color-raise); border-color: var(--color-fox); }
+.row { display: flex; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--color-edge); }
+.row:hover, .file:hover { background: var(--color-raise); }
+.file { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 3px 12px 3px 0; cursor: pointer; text-align: left; }
+.file.on { background: var(--color-raise); box-shadow: inset 2px 0 var(--color-fox); }
 .file.bad { color: var(--color-alarm); }
+
+#map { touch-action: none; cursor: grab; background: radial-gradient(var(--color-edge) 1px, transparent 1px) 0 0 / 22px 22px; }
+.edge { fill: none; stroke: #4a505d; stroke-width: 1.3; marker-end: url(#arrow); }
+.edge.out { stroke: var(--color-fox); stroke-width: 2.2; marker-end: url(#arrow-out); }
+.edge.in { stroke: var(--color-ice); stroke-width: 2.2; marker-end: url(#arrow-in); }
+.node { cursor: pointer; }
+.node rect { fill: var(--color-raise); stroke: var(--color-edge); }
+.node text { fill: var(--color-fur); font-size: 13px; user-select: none; }
+.node.bad rect { fill: #3a222a; stroke: var(--color-alarm); stroke-width: 1.8; }
+.node:hover rect, .node.picked rect { stroke: var(--color-fox); stroke-width: 2.2; }
+.edge.dim, .node.dim { opacity: .15; }

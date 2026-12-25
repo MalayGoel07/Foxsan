@@ -146,12 +146,21 @@ ADVICE = {
     "Database URL with password": "Change the database password",
     "Private key": "Replace the key pair and remove the old public key",
     "Hardcoded secret": "Rotate it and load it from an environment variable",
+    "Google OAuth client secret": "Reset the client secret in Google Cloud Console",
+    "GitHub fine-grained token": "Revoke it in GitHub developer settings",
+    "GitLab token": "Revoke it in GitLab access token settings",
+    "Slack token": "Revoke it in your Slack app settings",
+    "npm token": "Revoke it in your npm account's access tokens",
+    "Hugging Face token": "Invalidate it in Hugging Face token settings",
+    "Telegram bot token": "Revoke it with BotFather",
 }
 
 def report(f):
     print(f.rule)
     where = f"{f.file}:{f.line}:{f.col} (to column {f.end})" if f.col else f"{f.file}:{f.line}"
     print(f"  File: {where}" + (f"  commit {f.commit}" if f.commit else ""))
+    if f.count > 1:
+        print(f"  Seen in: {f.count} commits")
     if f.fingerprint:
         print(f"  Fingerprint: {f.fingerprint[:4]}...{f.fingerprint[-4:]}")
     if f.rule in ADVICE:
