@@ -13,11 +13,11 @@ RULES = {
     "AWS access key": re.compile(r"AKIA[0-9A-Z]{16}"),
     "GitHub token": re.compile(r"ghp_[A-Za-z0-9]{36}"),
     "Private key": re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
-    "Hardcoded secret": re.compile(
-        r"""(api_?key|secret|password|token)\w*\s*[:=]\s*["'](?P<secret>[^"']{8,})["']""", re.I),
+    "Hardcoded secret": re.compile( r"""(api_?key|secret|password|token)\w*["']?\s*[:=]\s*["'](?P<secret>[^"']{8,})["']""", re.I),
     "Google API key": re.compile(r"AIza[0-9A-Za-z_-]{35}"),
     "Google OAuth client secret": re.compile(r"GOCSPX-[A-Za-z0-9_-]{20,}"),
     "Stripe live key": re.compile(r"(sk|rk)_live_[0-9A-Za-z]{24,}"),
+    "Anthropic API key": re.compile(r"sk-ant-[A-Za-z0-9_-]{40,}"),
     "OpenAI project key": re.compile(r"sk-proj-[A-Za-z0-9_-]{40,}"),
     "GitHub fine-grained token": re.compile(r"github_pat_[A-Za-z0-9_]{22,}"),
     "GitLab token": re.compile(r"glpat-[A-Za-z0-9_-]{20,}"),
@@ -27,6 +27,7 @@ RULES = {
     "Telegram bot token": re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{35}\b"),
     "Database URL with password": re.compile(
     r"""(postgres(ql)?|mysql|mongodb(\+srv)?|rediss?)://[^\s:/"']*:[^\s/"']+@"""),
+    "yaml/ini secret": re.compile(r"^\s*(?:-\s*)?[\w.-]*(password|secret|token|api_?key)[\w.-]*\s*[:=]\s*(?P<secret>[^\s\"'#$]{8,})"),
 }
 
 class Finding(NamedTuple):
@@ -46,6 +47,14 @@ def load_key():
     return path.read_bytes()
 
 KEY = load_key()
+SKIPPED = object()
+WARN_ONLY = {
+    "Request without timeout",
+    "Unvalidated number conversion",
+    "Request field used without validation",
+    "Sensitive data logged",
+    "Possible secret",
+}
 
 def list_files(root):
     out = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],cwd=root, capture_output=True, check=True,).stdout.decode("utf-8", errors="replace")
@@ -62,7 +71,11 @@ def read_text(root, name, staged):
         path = root/name
         if not path.is_file():return None
         data = path.read_bytes()
-    if len(data) > 1_000_000 or b"\0" in data:  # huge or binary
+    if len(data) > 1_000_000:
+        return SKIPPED
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16", errors="ignore")
+    if b"\0" in data:  # binary
         return None
     return data.decode("utf-8", errors="ignore")
 
@@ -81,7 +94,15 @@ def match_rules(line):
             fp = "" if rule == "Private key" else hmac.new(
                 KEY, m.group(group).encode(), "sha256").hexdigest()[:16]
             found.append((rule, start + 1, end, fp))
-    return found
+    specific_spans = [(start, end) for rule, start, end, _ in found if rule != "Hardcoded secret"]
+    filtered = []
+    for rule, start, end, fp in found:
+        if rule == "Hardcoded secret" and (start, end) in specific_spans:
+            continue
+        if rule == "Hardcoded secret" and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", line[start - 1:end]):
+            rule = "Possible secret"
+        filtered.append((rule, start, end, fp))
+    return filtered
 
 def scan_history(root):
     log = subprocess.run(
@@ -112,21 +133,24 @@ def scan(root, staged=False):
     root = Path(root)
     findings = []
     files = staged_files(root) if staged else list_files(root)
-    if any("node_modules" in Path(f).parts for f in files):print("WARNING: node_modules is not ignored", file=sys.stderr)
-    ignore = root / ".gitignore"
+    if any("node_modules" in Path(f).parts for f in files):findings.append(Finding("node_modules", 0, "node_modules not ignored"))
+    git_root = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=root, capture_output=True,text=True, check=True,).stdout.strip())
+    ignore = git_root / ".gitignore"
     if not ignore.is_file() or not ignore.read_text(errors="ignore").strip():
         findings.append(Finding(".gitignore", 0, "Missing or empty"))
 
     for name in files:
         p = Path(name)
-        is_env = p.name == ".env" or (p.name.startswith(".env.") and p.suffix != ".example")
+        is_env = p.name == ".env" or (p.name.startswith(".env.") and p.suffix not in {".example", ".sample", ".template"})
         if (staged or (root / p).is_file()) and (is_env or p.suffix in {".pem", ".key"}):
             findings.append(Finding(name, 0, "Sensitive file not ignored"))
 
     for name in files:
-        if "node_modules" in Path(name).parts:
-            continue
+        if "node_modules" in Path(name).parts:continue
         text = read_text(root, name, staged)
+        if text is SKIPPED:
+            findings.append(Finding(name, 0, "skipped"))
+            continue
         if text is None:
             continue
         lines = text.splitlines()
@@ -201,4 +225,4 @@ if __name__ == "__main__":
             report(f)
     if "--graph" in sys.argv:
         write_graph(root, list_files(root), results)
-    sys.exit(1 if results else 0)
+    sys.exit(1 if any(f.rule not in WARN_ONLY for f in results) else 0)

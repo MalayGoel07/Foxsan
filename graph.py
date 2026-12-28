@@ -4,7 +4,9 @@ import re
 from pathlib import Path
 
 JS = (".js", ".jsx", ".ts", ".tsx")
-JS_IMPORT = re.compile(r"""(?:from\s+|require\(\s*|import\s+)["'](\.[^"']+)["']""")
+JS_IMPORT = re.compile(
+    r"""(?:from\s+|require\(\s*|import\s+|import\s*\(\s*)["'](\.[^"']+)["']"""
+)
 
 def targets(name, text):
     folder = posixpath.dirname(name)
@@ -27,7 +29,13 @@ def targets(name, text):
                 start = posixpath.dirname(start)
             for module in filter(None, modules):
                 path = module.replace(".", "/")
-                for prefix in ([start] if level else [folder, ""]):
+                prefixes = [start] if level else []
+                parent = folder
+                while parent:
+                    prefixes.append(parent)
+                    parent = posixpath.dirname(parent)
+                prefixes.append("")
+                for prefix in dict.fromkeys(prefixes):
                     full = posixpath.join(prefix, path)
                     yield full + ".py"
                     yield full + "/__init__.py"
@@ -35,6 +43,9 @@ def targets(name, text):
         for spec in JS_IMPORT.findall(text):
             base = posixpath.normpath(posixpath.join(folder, spec))
             yield base
+            if base.endswith(".js"):
+                yield base[:-3] + ".ts"
+                yield base[:-3] + ".tsx"
             for ext in JS:
                 yield base + ext
                 yield base + "/index" + ext
