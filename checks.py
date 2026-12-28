@@ -8,6 +8,75 @@ HTTP = {f"requests.{n}" for n in ("get", "post", "put", "patch", "delete", "head
 LOG_METHODS = {"debug", "info", "warning", "error", "exception", "critical"}
 PRIVATE = ("password", "passwd", "token", "secret", "api_key")
 
+FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
+SANITIZERS = {"secure_filename"}  # calls whose result is safe to use
+
+def own_nodes(scope):
+    """Nodes in this scope, without going inside nested functions."""
+    stack = list(ast.iter_child_nodes(scope))
+    while stack:
+        node = stack.pop()
+        yield node
+        if not isinstance(node, FUNCS):
+            stack.extend(ast.iter_child_nodes(node))
+
+def is_tainted(node, names):
+    """Does this expression use user-controlled data?"""
+    if isinstance(node, ast.Name):
+        return node.id in names
+    if isinstance(node, ast.Call):
+        func = node.func
+        called = func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
+        if called in SANITIZERS:
+            return False
+    return any(is_tainted(child, names) for child in ast.iter_child_nodes(node))
+
+def assignment(node):
+    """Return (targets, value) for anything that puts a value into a name."""
+    if isinstance(node, ast.Assign):
+        return node.targets, node.value
+    if isinstance(node, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
+        return [node.target], node.value
+    if isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+        return [node.target], node.iter
+    if isinstance(node, ast.withitem) and node.optional_vars:
+        return [node.optional_vars], node.context_expr
+    return [], None
+
+def find_taint(scope, inherited, result):
+    """Map id(node) -> tainted names visible where that node is."""
+    nodes = list(own_nodes(scope))
+    names = set(inherited)
+    if isinstance(scope, FUNCS):  # a parameter hides an outer variable
+        names -= {a.arg for a in ast.walk(scope.args) if isinstance(a, ast.arg)}
+    names.add("request")
+
+    changed = True
+    while changed:  # repeat until no new name gets tainted
+        changed = False
+        for node in nodes:
+            targets, value = assignment(node)
+            if value is None or not is_tainted(value, names):
+                continue
+            new = {x.id for t in targets for x in ast.walk(t)
+                   if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store)} - names
+            if new:
+                names |= new
+                changed = True
+
+    for node in nodes:
+        result[id(node)] = names
+        if isinstance(node, FUNCS):
+            find_taint(node, names, result)
+    return result
+
+def is_built_string(node):
+    """f-string, concatenation / % formatting, or .format()"""
+    if isinstance(node, (ast.JoinedStr, ast.BinOp)):
+        return True
+    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "format")
+
 def check_python(text):
     try:
         tree = ast.parse(text)
@@ -34,8 +103,14 @@ def check_python(text):
     def value_of(n):
         return n.value if isinstance(n, ast.Constant) else None
 
+    tainted = find_taint(tree, {"request"}, {})
+
     def uses_request(n):
-        return any(isinstance(x, ast.Name) and x.id == "request" for x in ast.walk(n))
+        return is_tainted(n, tainted.get(id(n), {"request"}))
+
+    built = {t.id for a in ast.walk(tree)
+             if isinstance(a, ast.Assign) and is_built_string(a.value)
+             for t in a.targets if isinstance(t, ast.Name)}
 
     guarded = {id(x) for t in ast.walk(tree) if isinstance(t, ast.Try) and t.handlers
                for stmt in t.body for x in ast.walk(stmt)}
@@ -92,8 +167,8 @@ def check_python(text):
         if full in {"eval", "exec"} and not isinstance(first, ast.Constant):
             add("Use of eval/exec")
         if last in {"execute", "executemany"} and first:
-            formatted = isinstance(first, ast.Call) and dotted(first.func).endswith(".format")
-            if formatted or isinstance(first, (ast.JoinedStr, ast.BinOp)):
+            stored = isinstance(first, ast.Name) and first.id in built and uses_request(first)
+            if is_built_string(first) or stored:
                 add("SQL built from strings")
         for flag in ("shell", "debug"):
             if value_of(kw.get(flag)) is True:
