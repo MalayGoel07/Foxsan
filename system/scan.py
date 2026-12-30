@@ -200,9 +200,13 @@ def install_hook(root):
     if hook.exists():
         print(f"Hook already exists, not overwriting: {hook}")
         return
-    python, script = Path(sys.executable).as_posix(), Path(__file__).resolve().as_posix()
+    def shell_quote(value):
+        return "'" + str(value).replace("'", "'\\''") + "'"
+
+    python = shell_quote(Path(sys.executable).as_posix())
+    package_root = shell_quote(Path(__file__).resolve().parent.parent.as_posix())
     hook.parent.mkdir(parents=True, exist_ok=True)
-    hook.write_bytes(f'#!/bin/sh\n"{python}" "{script}" . --staged\n'.encode())
+    hook.write_bytes(f"#!/bin/sh\nPYTHONPATH={package_root} {python} -m system.scan . --staged\n".encode())
     hook.chmod(0o755)
     print(f"Installed: {hook}")
 
