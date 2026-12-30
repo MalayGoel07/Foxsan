@@ -5,7 +5,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scan import scan, scan_history
+from system.scan import scan, scan_history
 
 FAKE_KEY = "AKIA" + "X" * 16
 
@@ -46,6 +46,11 @@ def test_ignore_comment(repo):
 def test_eval(repo):
     (repo / "a.py").write_text('eval("2+2")\neval(user_input)\n')
     assert [(f.line, f.rule) for f in scan(repo)] == [(2, "Use of eval/exec")]
+
+def test_syntax_check_is_opt_in(repo):
+    (repo / "broken.py").write_text("def broken(:\n    pass\n")
+    assert "Python syntax error" not in rules_found(repo)
+    assert "Python syntax error" in rules_found(repo, syntax_check=True)
 
 @pytest.mark.parametrize("code, rule", [
     ("import pickle\npickle.loads(data)", "Unsafe deserialization"),

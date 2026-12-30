@@ -19,6 +19,8 @@
 .field { background: var(--color-night); border: 1px solid var(--color-edge); border-radius: 6px; padding: 6px 10px; }
 .btn { cursor: pointer; border: 1px solid var(--color-edge); border-radius: 6px; padding: 5px 10px; background: var(--color-raise); }
 .btn:hover { border-color: var(--color-mute); }
+.syntax-toggle:has(input:checked) { border-color: var(--color-fox); color: var(--color-fox); }
+.language-chip { border: 1px solid var(--color-edge); border-radius: 99px; padding: 1px 8px; color: var(--color-ice); font-family: var(--font-mono); font-size: 11px; }
 .bar.scanning { background: linear-gradient(90deg, transparent 30%, var(--color-fox), transparent 70%) 0 0 / 200%; animation: sweep 1s linear infinite; }
 @keyframes sweep { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .bar.scanning { animation: none; } }
@@ -27,6 +29,8 @@
 .tab.on { color: var(--color-fur); border-color: var(--color-fox); }
 .chip { padding: 3px 12px; border: 1px solid var(--color-edge); border-radius: 99px; }
 .chip.on { color: var(--color-fur); background: var(--color-raise); border-color: var(--color-fox); }
+.finding-kind { display: inline-block; border: 1px solid var(--color-fox); border-radius: 99px; padding: 1px 8px; color: var(--color-fox); font-size: 11px; line-height: 1.4; }
+.finding-kind.skipped { border-color: var(--color-mute); color: var(--color-mute); }
 .row { display: flex; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--color-edge); }
 .row:hover, .file:hover { background: var(--color-raise); }
 .file { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 3px 12px 3px 0; cursor: pointer; text-align: left; }

@@ -1,8 +1,9 @@
 import hmac, json, os, re, subprocess, sys
 from pathlib import Path
 from typing import NamedTuple
-from checks import check_python
-from graph import write_graph
+from system.checks import check_python
+from system.syntax import check_syntax
+from visual.graph import write_graph
 
 RULES = {
     "AWS access key": re.compile(r"AKIA[0-9A-Z]{16}"),
@@ -120,7 +121,7 @@ def match_rules(line, name):
     for rule, start, end, fp in found:
         if rule == "Hardcoded secret":
             if (start, end) in specific:continue
-            if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", line[start - 1:end]):rule = "Possible secret"
+            if re.fullmatch(r"[A-Za-z_]+|[a-z0-9]+(_[a-z0-9]+)+|[A-Z0-9]+(_[A-Z0-9]+)+", line[start - 1:end]):rule = "Possible secret"
         results.append((rule, start, end, fp))
     return results
 
@@ -162,23 +163,27 @@ def check_repo(root, files, staged):
     findings += [Finding(name, 0, "Sensitive file not ignored") for name in files if (staged or (root / name).is_file()) and is_sensitive(name)]
     return findings
 
-def check_file(root, name, staged):
+def check_file(root, name, staged, syntax_check=False):
     """Problems found inside one file."""
     text = read_text(root, name, staged)
     if text is SKIPPED:return [Finding(name, 0, "skipped")]
     if text is None:return []
     lines = text.splitlines()
     findings = []
-    if name.endswith(".py"):findings += [Finding(name, number, rule) for number, rule in check_python(text) if IGNORE_MARK not in lines[number - 1]]
+    if syntax_check:
+        syntax_issues = check_syntax(text, name)
+        findings += [Finding(name, number, rule, col, end) for number, rule, col, end in syntax_issues]
+    if name.endswith(".py"):
+        findings += [Finding(name, number, rule) for number, rule in check_python(text) if IGNORE_MARK not in lines[number - 1]]
     for number, line in enumerate(lines, 1):findings += [Finding(name, number, *match) for match in match_rules(line, name)]
     return findings
 
-def scan(root, staged=False):
+def scan(root, staged=False, syntax_check=False):
     root = Path(root)
     files = staged_files(root) if staged else list_files(root)
     findings = check_repo(root, files, staged)
     for name in files:
-        if not in_node_modules(name):findings += check_file(root, name, staged)
+        if not in_node_modules(name):findings += check_file(root, name, staged, syntax_check=syntax_check)
     return findings
 
 # ---------- command line ----------
@@ -209,7 +214,7 @@ def main(argv):
         return 0
     try:
         if "--history" in argv:results = scan_history(root)
-        else:results = scan(root, staged="--staged" in argv)
+        else:results = scan(root, staged="--staged" in argv, syntax_check="--syntax" in argv)
     except subprocess.CalledProcessError:
         print("Not a Git repo. Run 'git init' there first.", file=sys.stderr)
         return 2
@@ -217,6 +222,6 @@ def main(argv):
     else:
         for f in results:report(f)
     if "--graph" in argv:write_graph(root, list_files(root), results)
-    return 1 if any(f.rule not in WARN_ONLY for f in results) else 0
+    return 1 if any(f.rule not in WARN_ONLY and "syntax check skipped:" not in f.rule for f in results) else 0
 
 if __name__ == "__main__":sys.exit(main(sys.argv[1:]))

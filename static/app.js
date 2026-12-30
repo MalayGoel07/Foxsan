@@ -9,18 +9,13 @@ function el(tag, attrs = {}, text) {
   return e;
 }
 
-function openLink(f) {
-  const full = root.replaceAll("\\", "/").replace(/\/$/, "") + "/" + f.file;
-  const spot = f.line ? ":" + f.line + ":" + (f.col || 1) : "";
-  const url = "vscode://file/" + encodeURI(full).replaceAll("#", "%23").replaceAll("?", "%3F") + spot;
-  return el("a", {href: url, class: "btn shrink-0 self-center", style: "margin-left:auto"}, "Open in VS Code");
-}
-
 const SETUP = {
   "Missing or empty": [".gitignore is missing or empty", "Add one that lists .env, node_modules/ and venv/"],
   "Sensitive file not ignored": ["Sensitive file not ignored", "Add it to .gitignore, and untrack it if already committed"],
 };
-const kind = f => f.fingerprint || f.rule === "Private key" ? "Secrets" : SETUP[f.rule] ? "Setup" : "Code";
+const isSyntax = f => /syntax error|syntax check skipped/i.test(f.rule);
+const isSkippedSyntax = f => /syntax check skipped:/i.test(f.rule);
+const kind = f => f.fingerprint || f.rule === "Private key" ? "Secrets" : SETUP[f.rule] ? "Setup" : isSyntax(f) ? "Syntax" : "Code";
 
 function tab(name) {
   for (const t of ["list", "graph"]) {
@@ -40,16 +35,18 @@ function selectFile(id) {
 
 function show(items) {
   const rows = items.map(f => {
-    const [title, advice] = SETUP[f.rule] || [f.rule, f.advice];
+    const [title, advice] = SETUP[f.rule] || (isSkippedSyntax(f)
+      ? ["Syntax check skipped", `Install or enable ${f.rule.match(/syntax check skipped:\s*(.*)$/i)?.[1] || "the validator"}.`]
+      : [f.rule, f.advice]);
     const li = el("li", {class: "row"});
-    const location = f.file + (f.line ? ":" + f.line : "")
+    const location = f.file + (f.line ? ":" + f.line + (f.col ? ":" + f.col : "") : "")
       + (f.commit ? `, first seen in ${f.commit} (${f.count} ${f.count === 1 ? "commit" : "commits"})` : "");
     const body = el("div", {class: "min-w-0 wrap-anywhere"});
-    body.append(el("b", {class: "block text-sm font-semibold"}, title),
+    body.append(el("span", {class: "finding-kind" + (isSkippedSyntax(f) ? " skipped" : "")}, kind(f)),
+      el("b", {class: "mt-1 block text-sm font-semibold"}, title),
       el("span", {class: "block font-mono text-mute"}, location),
       el("span", {class: "mt-1 block text-ice"}, advice));
-    li.append(el("span", {class: "mt-1.5 size-2 shrink-0 rounded-full " + (kind(f) === "Secrets" ? "bg-alarm" : "bg-fox")}),
-      body, openLink(f));
+    li.append(el("span", {class: "mt-1.5 size-2 shrink-0 rounded-full " + (kind(f) === "Secrets" ? "bg-alarm" : "bg-fox")}), body);
     return li;
   });
   if (!rows.length) rows.push(el("li", {class: "p-8 text-center text-mute"}, "No findings here."));
@@ -57,7 +54,7 @@ function show(items) {
 }
 
 function stats() {
-  $("stats").replaceChildren(...["All", "Secrets", "Code", "Setup"].map(name => {
+  $("stats").replaceChildren(...["All", "Secrets", "Syntax", "Code", "Setup"].map(name => {
     const mine = findings.filter(f => name === "All" || kind(f) === name);
     const b = el("button", {class: name === "All" ? "chip on" : "chip"}, name + " " + mine.length);
     b.onclick = () => {
@@ -68,6 +65,33 @@ function stats() {
     };
     return b;
   }));
+}
+
+function languageStatus(state, languages = []) {
+  const box = $("language-status");
+  box.hidden = false;
+  const messages = {
+    fetching: "Fetching language types used in this project…",
+    checking: "Fetched file types · syntax checks running",
+    checked: "Fetched file types · syntax check complete",
+    off: "Fetched file types · syntax check is off",
+    history: "Fetched current file types · syntax checks are unavailable for Git history",
+    noTypes: "No supported file types to syntax-check",
+    failed: "Could not fetch language types",
+    complete: "Fetched file types · scan complete",
+    error: "Scan failed · file types were fetched",
+  };
+  const children = [el("span", {class: "text-fur"}, messages[state] || messages.complete)];
+  if (languages.length) {
+    for (const item of languages) {
+      const chip = el("span", {class: "language-chip", title: `${item.name} · ${item.count} ${item.count === 1 ? "file" : "files"}`},
+        `${item.extension} · ${item.count}`);
+      children.push(chip);
+    }
+  } else if (state !== "fetching" && state !== "failed" && state !== "noTypes") {
+    children.push(el("span", {}, "No supported language or config files found"));
+  }
+  box.replaceChildren(...children);
 }
 
 function tree(files) {
@@ -91,7 +115,7 @@ function tree(files) {
       return d;
     });
     const leaves = node.files.sort((a, b) => a.name.localeCompare(b.name)).map(f => {
-      const count = findings.filter(x => x.file === f.path).length;
+      const count = findings.filter(x => x.file === f.path && !isSkippedSyntax(x)).length;
       const b = el("button", {class: "file" + (count ? " bad" : ""), style: pad, "data-id": f.path, title: f.path});
       b.append(el("span", {class: "truncate"}, f.name), el("span", {}, count || ""));
       b.onclick = () => selectFile(f.path);
@@ -254,14 +278,32 @@ $("fit").onclick = fit;
 async function run() {
   $("go").disabled = true;
   $("bar").classList.add("scanning");
-  $("status").textContent = "Scanning...";
+  $("status").textContent = "Fetching language types...";
   findings = [];
   for (const id of ["list", "stats", "tree"]) $(id).replaceChildren();
   draw({nodes: [], edges: []});
   tab("list");
+  const mode = $("mode").value;
+  const syntaxEnabled = $("syntax-toggle").checked;
+  let syntaxCheck = false;
+  let noSyntaxTypes = false;
+  let languages = [];
+  let languagesFetched = false;
+  languageStatus("fetching");
   try {
+    const languageRes = await fetch("/api/languages", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({path: $("path").value, mode})});
+    const languageData = await languageRes.json();
+    if (!languageRes.ok) throw new Error(languageData.error);
+    languages = languageData.languages || [];
+    languagesFetched = true;
+    syntaxCheck = syntaxEnabled && mode !== "history" && languages.length > 0;
+    noSyntaxTypes = syntaxEnabled && mode !== "history" && languages.length === 0;
+    languageStatus(syntaxCheck ? "checking" : noSyntaxTypes ? "noTypes" : mode === "history" && syntaxEnabled ? "history" : "off", languages);
+    $("status").textContent = syntaxCheck ? "Languages fetched · running syntax checks..." : "Languages fetched · starting scan...";
+
     const res = await fetch("/api/scan", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({path: $("path").value, mode: $("mode").value})});
+      body: JSON.stringify({path: $("path").value, mode, syntax_check: syntaxCheck})});
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
     findings = data.findings;
@@ -270,15 +312,25 @@ async function run() {
     show(findings);
     draw(data.graph);
     tree(data.files);
+    languageStatus(syntaxCheck ? "checked" : noSyntaxTypes ? "noTypes" : mode === "history" && syntaxEnabled ? "history" : "complete", languages);
     $("status").textContent = findings.length
       ? findings.length + (findings.length === 1 ? " finding" : " findings")
+        + (findings.filter(isSkippedSyntax).length ? ` · ${findings.filter(isSkippedSyntax).length} syntax ${findings.filter(isSkippedSyntax).length === 1 ? "check" : "checks"} skipped` : "")
       : "No rule matched. That doesn't prove it's safe.";
   } catch (e) {
+    languageStatus(languagesFetched ? "error" : "failed", languages);
     $("status").textContent = e.message || "Scan failed. Check the terminal running app.py.";
   }
   $("go").disabled = false;
   $("bar").classList.remove("scanning");
 }
+$("syntax-toggle").onchange = () => {
+  const enabled = $("syntax-toggle").checked;
+  $("syntax-label").textContent = `Syntax check: ${enabled ? "On" : "Off"}`;
+  $("syntax-toggle").title = enabled
+    ? "Syntax checks will run automatically after language types are fetched"
+    : "Syntax checks are disabled";
+};
 $("go").onclick = run;
 $("path").onkeydown = e => { if (e.key === "Enter" && !$("go").disabled) run(); };
 $("tab-list").onclick = () => tab("list");

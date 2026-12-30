@@ -4,7 +4,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from checks import check_python
+from system.checks import check_python
 
 def rules(code):
     return {r for _, r in check_python(code)}

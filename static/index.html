@@ -6,6 +6,7 @@
   <title>Foxsan</title>
   <link rel="icon" type="image/svg+xml" href="/static/fox.svg">
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/viewer.css">
 </head>
 <body class="flex h-screen flex-col overflow-hidden bg-night font-sans text-[13px] text-fur">
   <header class="flex items-center gap-3 bg-den px-4 py-3">
@@ -16,22 +17,37 @@
       <option value="staged">Staged files</option>
       <option value="history">Git history</option>
     </select>
+    <label class="btn syntax-toggle"><input id="syntax-toggle" type="checkbox" role="switch" aria-label="Enable syntax checking"><span id="syntax-label">Syntax check: Off</span></label>
     <button id="go" class="cursor-pointer rounded-md bg-fox px-5 py-1.5 font-semibold text-den hover:brightness-110 disabled:opacity-50">Scan project</button>
+    <button id="theme" class="btn">Light / dark</button>
   </header>
+  <div id="language-status" class="flex flex-wrap items-center gap-2 border-b border-edge bg-den px-4 py-1.5 text-mute" role="status" aria-live="polite" hidden></div>
   <div id="bar" class="bar h-0.5 bg-edge"></div>
   <div class="flex min-h-0 flex-1">
     <aside class="w-52 shrink-0 overflow-auto border-r border-edge bg-den py-3 md:w-64">
       <h2 class="px-3 pb-2 font-semibold">Explorer</h2>
+      <input id="filter" type="search" class="field" placeholder="Filter files" aria-label="Filter files">
       <div id="tree"></div>
     </aside>
     <main class="flex min-w-0 flex-1 flex-col">
       <nav class="flex border-b border-edge bg-den px-2">
         <button id="tab-list" class="tab on">Findings</button>
         <button id="tab-graph" class="tab">Import graph</button>
+        <button id="tab-code" class="tab">Code</button>
       </nav>
       <section id="view-list" class="flex min-h-0 flex-1 flex-col">
         <div id="stats" class="flex flex-wrap gap-2 border-b border-edge px-4 py-2.5"></div>
         <ul id="list" class="min-h-0 flex-1 overflow-auto"></ul>
+      </section>
+      <section id="view-code" hidden>
+        <div class="toolbar">
+          <div id="open-files"></div>
+          <button id="prev" class="btn">Previous issue</button>
+          <button id="next" class="btn">Next issue</button>
+          <button id="wrap" class="btn">Wrap lines</button>
+        </div>
+        <div id="issues"></div>
+        <div id="code"></div>
       </section>
       <section id="view-graph" class="relative min-h-0 flex-1 overflow-hidden" hidden>
         <svg id="map" class="size-full">
@@ -51,6 +67,7 @@
   <footer class="border-t border-edge bg-den px-4 py-1.5">
     <div id="status" role="status" class="truncate text-mute">Paste a folder path and press Scan project.</div>
   </footer>
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=syntax-toggle-3"></script>
+  <script src="/static/viewer.js"></script>
 </body>
 </html>
