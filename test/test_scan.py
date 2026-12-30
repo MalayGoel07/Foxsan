@@ -1,5 +1,10 @@
+import sys
+from pathlib import Path
 import subprocess
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from scan import scan, scan_history
 
 FAKE_KEY = "AKIA" + "X" * 16
@@ -72,6 +77,21 @@ def test_web_checks(repo, code, rule):
 def test_env_file(repo):
     (repo / ".env").write_text("X=1")
     assert "Sensitive file not ignored" in rules_found(repo)
+
+def test_parent_without_ignore_targets(tmp_path):
+    parent = tmp_path / "Parent"
+    backend = parent / "backend"
+    backend.mkdir(parents=True)
+    (parent / "frontend").mkdir()
+    git(backend, "init")
+    assert "Missing or empty" not in rules_found(backend)
+
+def test_missing_gitignore_with_sensitive_file(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init")
+    (repo / "credentials.pem").write_text("test")
+    assert "Missing or empty" in rules_found(repo)
 
 def test_staged_gap(repo):
     file = repo / "a.js"
